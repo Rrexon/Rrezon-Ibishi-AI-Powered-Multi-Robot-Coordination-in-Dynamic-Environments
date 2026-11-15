@@ -5,6 +5,7 @@ import random
 
 from allocation import assign_waiting_tasks
 from navigation import plan_actions
+from maps import load_map
 from scenarios import make_main_scenario, make_random_scenario
 
 COLORS = {
@@ -28,6 +29,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Multi-robot coordination viewer")
     parser.add_argument("--seed", type=int, help="replay a specific world")
     parser.add_argument("--fixed", action="store_true", help="use the fixed demo world")
+    parser.add_argument("--map", help="load the world from a text map file (see maps.py)")
     parser.add_argument("--size", type=int, default=20, help="random-world grid size")
     parser.add_argument("--robots", type=int, default=3)
     parser.add_argument("--tasks", type=int, default=3, help="starting task count")
@@ -40,6 +42,10 @@ def parse_args():
 
 
 def make_environment(args, seed):
+    if args.map:
+        task_rate = 0.0 if args.task_rate is None else args.task_rate
+        return load_map(args.map, seed=seed, task_rate=task_rate)
+
     if args.fixed:
         obstacles = 0 if args.obstacles is None else args.obstacles
         task_rate = 0.0 if args.task_rate is None else args.task_rate

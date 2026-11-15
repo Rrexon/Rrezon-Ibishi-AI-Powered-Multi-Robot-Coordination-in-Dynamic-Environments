@@ -1,0 +1,17 @@
+; Example warehouse: shelf rows with aisles, two loading bays and four robots.
+; Run from src/:  python main.py --map ../maps/warehouse.txt --task-rate 0.1
+R.............R
+...............
+.###.###.###.#.
+.#...#.1.#...#.
+.#.T.#...#.2.#.
+.###.###.###.#.
+>..............
+...............
+.###.###.###.#.
+.#.3.#...#.T.#.
+.#...#...#...#.
+.###.###.###.#.
+..............<
+...v...........
+R.............R

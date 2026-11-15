@@ -1,5 +1,26 @@
 from astar import astar, get_neighbors
 
+# When planning a route, only robots and moving obstacles this close
+# (Manhattan distance) count as blocked. Anything further away will have moved
+# by the time the robot gets there. Treating distant robots as walls made two
+# robots re-route around each other every turn and swing back and forth for
+# ever (livelock); treating a distant obstacle as a wall made A* report "no
+# route" whenever the obstacle crossed the robot's goal, so the robot stood
+# still. The first step is still checked against the exact obstacle forecast.
+BLOCK_RADIUS = 2
+
+
+def route_blocked(env, i):
+    row, col = env.robots[i]
+
+    def near(cell):
+        return abs(cell[0] - row) + abs(cell[1] - col) <= BLOCK_RADIUS
+
+    blocked = set(env.walls)
+    blocked.update(position for position, _ in env.moving_obstacles if near(position))
+    blocked.update(cell for j, cell in enumerate(env.robots) if j != i and near(cell))
+    return blocked
+
 
 def action_toward(current, next_cell):
     row, col = current
@@ -32,6 +53,31 @@ def safe_neighbor(env, i, unsafe, avoid=()):
     return options[0] if options else None
 
 
+def escape_through_neighbour(env, i, cells, unsafe):
+    """Move endangered robot i into the cell of an adjacent robot j that moves
+    away this turn. Prefer a j that is leaving anyway; otherwise ask a
+    standing j to step aside. Changes `cells` in place; True on success."""
+    position = env.robots[i]
+    neighbours = [j for j, other in enumerate(env.robots)
+                  if j != i and other not in unsafe and other not in cells[:j] + cells[j + 1:]
+                  and abs(other[0] - position[0]) + abs(other[1] - position[1]) == 1]
+
+    for j in neighbours:                       # j is leaving, and not into i's cell
+        if cells[j] != env.robots[j] and cells[j] != position:
+            cells[i] = env.robots[j]
+            return True
+
+    for j in neighbours:                       # j is standing: ask it to step aside
+        if cells[j] != env.robots[j]:
+            continue
+        aside = safe_neighbor(env, j, unsafe | set(cells) | {position})
+        if aside is not None:
+            cells[j] = aside
+            cells[i] = env.robots[j]
+            return True
+    return False
+
+
 def plan_one(env, i, target, forecast):
     """Next cell for robot i and whether a route to the target exists.
 
@@ -41,7 +87,7 @@ def plan_one(env, i, target, forecast):
     position = env.robots[i]
     after_one, after_two = forecast
     unsafe = after_one | after_two
-    blocked = env.blocked_for(i)
+    blocked = route_blocked(env, i)
 
     if target is not None:
         path = astar(position, target, blocked, env.grid_size)
@@ -107,6 +153,13 @@ def plan_actions(env, targets):
         cells[j] = aside
         cells[i] = ghost[1]
         yielding.add(j)
+
+    # A robot that an obstacle is about to hit and that found no free safe
+    # cell can still escape into a neighbouring robot's cell, if that robot is
+    # leaving anyway or can step aside itself. Safety beats one lost turn.
+    for i in range(count):
+        if env.robots[i] in forecast[1] and cells[i] == env.robots[i]:
+            escape_through_neighbour(env, i, cells, unsafe)
 
     actions = []
     for i in range(count):

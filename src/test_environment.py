@@ -470,3 +470,77 @@ if __name__ == "__main__":
             print("ok:", name)
             count += 1
     print(count, "tests passed")
+
+
+# ---------- stuck robots give their task up ----------
+
+from allocation import STALL_LIMIT, COOLDOWN_TURNS
+
+
+def test_stall_counter_counts_turns_without_getting_closer():
+    env = Environment(10, set(), [(0, 0)], [(5, 5)])
+    env.assignments[0] = (5, 5)
+    env.step([4])                      # first turn on the task sets the baseline
+    env.step([4])
+    env.step([4])
+    assert env.stalled[0] == 2
+    env.step([1])
+    assert env.stalled[0] == 0, "Getting closer resets the counter"
+
+
+def test_stepping_back_and_forth_counts_as_no_progress():
+    env = Environment(10, set(), [(0, 0)], [(5, 5)])
+    env.assignments[0] = (5, 5)
+    env.step([1])                      # baseline at distance 9
+    for action in [0, 1, 0, 1]:        # up, down, up, down: never closer than before
+        env.step([action])
+    assert env.stalled[0] == 4
+
+
+def test_a_robot_stuck_too_long_gives_its_task_to_another_robot():
+    env = Environment(10, set(), [(0, 0), (9, 9)], [(1, 1)])
+    assign_waiting_tasks(env)
+    assert env.assignments == [(1, 1), None]
+    env.stalled[0] = STALL_LIMIT
+    assign_waiting_tasks(env)
+    assert env.assignments == [None, (1, 1)], "Robot 1 takes the released task"
+    assert env.metrics()["tasks_released"] == 1
+
+
+def test_a_released_task_is_not_given_back_to_the_same_robot_during_the_cooldown():
+    env = Environment(10, set(), [(0, 0)], [(1, 1)])
+    assign_waiting_tasks(env)
+    env.stalled[0] = STALL_LIMIT
+    assign_waiting_tasks(env)
+    assert env.assignments == [None]
+    env.turn += COOLDOWN_TURNS
+    assign_waiting_tasks(env)
+    assert env.assignments == [(1, 1)], "After the cooldown the robot may try again"
+
+
+def test_obstacle_sweeping_a_task_cell_does_not_pin_a_robot_for_ever():
+    # An obstacle shuttles between (0, 3) and (0, 4) (wall on one side, grid
+    # edge on the other), so the task cell (0, 4) is never safe to enter.
+    # The robot must eventually let the task go instead of waiting for ever.
+    env = Environment(5, {(0, 2)}, [(2, 2)], [(0, 4)], moving_obstacles=[((0, 3), (0, 1))])
+    for _ in range(STALL_LIMIT + 15):
+        assign_waiting_tasks(env)
+        env.step(plan_actions(env, env.assignments))
+    assert env.metrics()["tasks_released"] >= 1
+    assert env.obstacle_hits == 0
+
+
+# ---------- safety rules in conflict resolution ----------
+
+def test_robot_about_to_be_hit_wins_a_cell_conflict():
+    # Both robots want (2, 2). Robot 1 is idle-equal in priority and has the
+    # higher number, but an obstacle is about to move onto its cell.
+    env = Environment(5, set(), [(2, 1), (2, 3)], [], moving_obstacles=[((0, 3), (1, 0))])
+    env.step([3, 2])
+    assert env.robots == [(2, 1), (2, 2)]
+
+
+def test_robot_collisions_are_reported_in_the_metrics():
+    env = Environment(10, set(), [(0, 0)], [])
+    env.step([4])
+    assert env.metrics()["robot_collisions"] == 0

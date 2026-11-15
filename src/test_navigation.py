@@ -118,3 +118,14 @@ def test_idle_robot_dodges_an_oncoming_obstacle():
     for _ in range(15):
         env.step(plan_actions(env, [None]))
     assert env.obstacle_hits == 0
+
+
+def test_cornered_robot_escapes_into_a_neighbours_cell():
+    # Robot 0 is boxed in by three idle robots and an obstacle is coming along
+    # its row. One neighbour steps aside so robot 0 can get out of the way.
+    robots = [(2, 2), (1, 2), (3, 2), (2, 1)]
+    env = Environment(5, set(), robots, [], moving_obstacles=[((2, 4), (0, -1))])
+    for _ in range(3):
+        env.step(plan_actions(env, [None] * 4))
+    assert env.obstacle_hits == 0
+    assert env.collisions == 0

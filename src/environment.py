@@ -89,6 +89,14 @@ class Environment:
         self.completion_times = []
         self.busy_turns = 0
         self.moving_turns = 0
+        # Turns since each working robot last got closer to its task than ever
+        # before (see allocation.release_stalled_tasks). Waiting, and also
+        # stepping back and forth, count as no progress.
+        self.stalled = [0] * len(self.robots)
+        self.closest = [None] * len(self.robots)   # (task, best distance so far)
+        # (robot, task) -> first turn on which the robot may bid for the task again
+        self.cooldowns = {}
+        self.tasks_released = 0
 
     def check_action(self, action):
         if action not in ACTIONS:
@@ -202,15 +210,21 @@ class Environment:
     def resolve_conflicts(self, desired):
         conflicts = self.find_conflicts(desired)
         seen = set()
+        # Cells an obstacle will move onto next turn: a robot left there is hit.
+        danger = self.obstacle_forecast(1)[0] if conflicts else set()
 
         while conflicts:
             a, b = conflicts[0]
             seen.add((a, b))
+            a_in_danger = self.robots[a] in danger
+            b_in_danger = self.robots[b] in danger
 
             if desired[b] == self.robots[b]:
                 loser = a          # b is standing still and keeps its cell
             elif desired[a] == self.robots[a]:
                 loser = b          # a is standing still and keeps its cell
+            elif a_in_danger != b_in_danger:
+                loser = b if a_in_danger else a   # the robot that must escape goes first
             elif self.robot_priority(b) > self.robot_priority(a):
                 loser = a          # the more urgent task goes first
             else:
@@ -267,6 +281,24 @@ class Environment:
                 self.busy_turns += 1
                 if self.robots[i] != positions_before[i]:
                     self.moving_turns += 1
+            self.track_progress(i)
+
+    def track_progress(self, i):
+        task = self.assignments[i]
+        if task is None:
+            self.stalled[i] = 0
+            self.closest[i] = None
+            return
+        row, col = self.robots[i]
+        distance = abs(row - task[0]) + abs(col - task[1])
+        if self.closest[i] is None or self.closest[i][0] != task:
+            self.closest[i] = (task, distance)      # a new task: start counting afresh
+            self.stalled[i] = 0
+        elif distance < self.closest[i][1]:
+            self.closest[i] = (task, distance)
+            self.stalled[i] = 0
+        else:
+            self.stalled[i] += 1
 
     def metrics(self):
         """Return run metrics; collisions_avoided counts resolved robot conflicts."""
@@ -276,6 +308,7 @@ class Environment:
             "avg_completion_time": sum(times) / len(times) if times else None,
             "slowest_task": max(times) if times else None,
             "collisions_avoided": self.collisions_avoided,
+            "robot_collisions": self.collisions,
             "obstacle_hits": self.obstacle_hits,
             "efficiency": self.moving_turns / self.busy_turns if self.busy_turns else None,
             "tasks_per_turn": self.completed / self.turn if self.turn else None,
@@ -284,4 +317,5 @@ class Environment:
                                 if self.completed + len(self.tasks) else None),
             "oldest_open_task": (max(self.turn - self.task_arrival[t] for t in self.tasks)
                                  if self.tasks else None),
+            "tasks_released": self.tasks_released,
         }

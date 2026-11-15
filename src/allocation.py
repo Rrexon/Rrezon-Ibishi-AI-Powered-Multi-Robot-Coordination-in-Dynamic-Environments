@@ -1,7 +1,32 @@
 from astar import astar, distances_from
 
+# A working robot that has not got any closer to its task for this many
+# turns gives the task up ...
+STALL_LIMIT = 12
+# ... and may not bid for that task again for this many turns.
+COOLDOWN_TURNS = 25
+
+
+def on_cooldown(env, robot_index, task):
+    return env.cooldowns.get((robot_index, task), 0) > env.turn
+
+
+def release_stalled_tasks(env):
+    """Free robots that are making no progress on their task, e.g. waiting
+    for an obstacle that keeps sweeping the task cell, dithering back and forth
+    beside it, or blocked head-on by another robot.
+    The task goes back to waiting so another robot can try it."""
+    for i, task in enumerate(env.assignments):
+        if task is not None and env.stalled[i] >= STALL_LIMIT:
+            env.assignments[i] = None
+            env.stalled[i] = 0
+            env.cooldowns[(i, task)] = env.turn + COOLDOWN_TURNS
+            env.tasks_released += 1
+
 
 def bid(env, robot_index, task, distance_maps=None, stats=None):
+    if on_cooldown(env, robot_index, task):
+        return float("inf")
     if distance_maps is not None:
         if robot_index not in distance_maps:
             distance_maps[robot_index] = distances_from(
@@ -74,6 +99,7 @@ def assign_waiting_tasks(env, method="astar", stats=None):
     if method not in {"astar", "distance_map"}:
         raise ValueError("method must be 'astar' or 'distance_map'")
     distance_maps = {} if method == "distance_map" else None
+    release_stalled_tasks(env)
     waiting = env.waiting_tasks()
     waiting = sorted(waiting, key=env.priority_of, reverse=True)
     for task in waiting:

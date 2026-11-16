@@ -1,13 +1,6 @@
 from astar import astar, get_neighbors
 
-# When planning a route, only robots and moving obstacles this close
-# (Manhattan distance) count as blocked. Anything further away will have moved
-# by the time the robot gets there. Treating distant robots as walls made two
-# robots re-route around each other every turn and swing back and forth for
-# ever (livelock); treating a distant obstacle as a wall made A* report "no
-# route" whenever the obstacle crossed the robot's goal, so the robot stood
-# still. The first step is still checked against the exact obstacle forecast.
-BLOCK_RADIUS = 2
+BLOCK_RADIUS = 2   # only robots and obstacles this close count as blocked when planning a route
 
 
 def route_blocked(env, i):
@@ -54,9 +47,7 @@ def safe_neighbor(env, i, unsafe, avoid=()):
 
 
 def escape_through_neighbour(env, i, cells, unsafe):
-    """Move endangered robot i into the cell of an adjacent robot j that moves
-    away this turn. Prefer a j that is leaving anyway; otherwise ask a
-    standing j to step aside. Changes `cells` in place; True on success."""
+    """Move endangered robot i into a neighbouring robot's cell as that robot moves away."""
     position = env.robots[i]
     neighbours = [j for j, other in enumerate(env.robots)
                   if j != i and other not in unsafe and other not in cells[:j] + cells[j + 1:]
@@ -113,6 +104,49 @@ def plan_one(env, i, target, forecast):
     return position, routed
 
 
+ESCAPE_HORIZON = 4   # turns ahead a robot checks it can still dodge the obstacles
+
+
+def has_way_out(first_cell, blocked, look_ahead, grid_size):
+    """True if a robot moving to first_cell can avoid every obstacle for ESCAPE_HORIZON turns."""
+    # Obstacles move first, so the robot's cell must be clear now and after their next move
+    def safe(cell, k):
+        return cell not in look_ahead[k - 1] and cell not in look_ahead[k]
+
+    if not safe(first_cell, 1):
+        return False
+    layer = {first_cell}
+    for k in range(2, ESCAPE_HORIZON + 1):
+        nxt = set()
+        for cell in layer:
+            for option in [cell] + get_neighbors(cell, blocked, grid_size):
+                if safe(option, k):
+                    nxt.add(option)
+        if not nxt:
+            return False
+        layer = nxt
+    return True
+
+
+def avoid_traps(env, i, cells, target, look_ahead):
+    """If robot i's planned move has no way out, pick one that does."""
+    position = env.robots[i]
+    reach = ESCAPE_HORIZON + 2
+    if not any(abs(o[0] - position[0]) + abs(o[1] - position[1]) <= reach
+               for o, _ in env.moving_obstacles):
+        return
+    blocked = env.walls | {cell for j, cell in enumerate(cells) if j != i}
+    if has_way_out(cells[i], blocked, look_ahead, env.grid_size):
+        return
+    goal = target if target is not None else position
+    options = [position] + get_neighbors(position, blocked | env.obstacles, env.grid_size)
+    options = [c for c in options
+               if c not in cells[:i] + cells[i + 1:]
+               and has_way_out(c, blocked, look_ahead, env.grid_size)]
+    if options:
+        cells[i] = min(options, key=lambda c: abs(c[0] - goal[0]) + abs(c[1] - goal[1]))
+
+
 def plan_actions(env, targets):
     forecast = env.obstacle_forecast(2)
     unsafe = forecast[0] | forecast[1]
@@ -154,9 +188,12 @@ def plan_actions(env, targets):
         cells[i] = ghost[1]
         yielding.add(j)
 
-    # A robot that an obstacle is about to hit and that found no free safe
-    # cell can still escape into a neighbouring robot's cell, if that robot is
-    # leaving anyway or can step aside itself. Safety beats one lost turn.
+    # Avoid moves that lead into a dead end an obstacle is heading into
+    look_ahead = env.obstacle_forecast(ESCAPE_HORIZON + 1)
+    for i in range(count):
+        avoid_traps(env, i, cells, targets[i], look_ahead)
+
+    # A cornered robot about to be hit escapes through a neighbour's cell
     for i in range(count):
         if env.robots[i] in forecast[1] and cells[i] == env.robots[i]:
             escape_through_neighbour(env, i, cells, unsafe)

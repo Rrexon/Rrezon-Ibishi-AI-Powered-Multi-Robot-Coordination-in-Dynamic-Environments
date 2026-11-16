@@ -1,10 +1,7 @@
 from astar import astar, distances_from
 
-# A working robot that has not got any closer to its task for this many
-# turns gives the task up ...
-STALL_LIMIT = 12
-# ... and may not bid for that task again for this many turns.
-COOLDOWN_TURNS = 25
+STALL_LIMIT = 12      # turns without getting closer before a robot gives up its task
+COOLDOWN_TURNS = 25   # turns before that robot may bid for the task again
 
 
 def on_cooldown(env, robot_index, task):
@@ -12,10 +9,7 @@ def on_cooldown(env, robot_index, task):
 
 
 def release_stalled_tasks(env):
-    """Free robots that are making no progress on their task, e.g. waiting
-    for an obstacle that keeps sweeping the task cell, dithering back and forth
-    beside it, or blocked head-on by another robot.
-    The task goes back to waiting so another robot can try it."""
+    """Take tasks away from robots that are making no progress on them."""
     for i, task in enumerate(env.assignments):
         if task is not None and env.stalled[i] >= STALL_LIMIT:
             env.assignments[i] = None
@@ -95,6 +89,40 @@ def preempt_for_urgent_tasks(env, distance_maps=None, stats=None):
             env.assignments[best_robot] = task
 
 
+def manhattan(a, b):
+    return abs(a[0] - b[0]) + abs(a[1] - b[1])
+
+
+MIN_SWAP_GAIN = 2   # moves a swap must save, so robots don't swap back and forth
+
+
+def swap_tasks(env, distance_maps=None, stats=None):
+    """Swap two robots' tasks when that shortens their trips in total."""
+    working = [i for i, task in enumerate(env.assignments) if task is not None]
+    cost = {}
+
+    def trip(i, task):
+        if (i, task) not in cost:
+            cost[(i, task)] = bid(env, i, task, distance_maps, stats)
+        return cost[(i, task)]
+
+    for x, a in enumerate(working):
+        for b in working[x + 1:]:
+            task_a, task_b = env.assignments[a], env.assignments[b]
+            current = trip(a, task_a) + trip(b, task_b)
+            # A robot is boxed in, so its trip length is unknown
+            if current == float("inf"):
+                continue
+            # Manhattan distance never overestimates, so this rules out most pairs without A*
+            lower_bound = (manhattan(env.robots[a], task_b)
+                           + manhattan(env.robots[b], task_a))
+            if lower_bound + MIN_SWAP_GAIN > current:
+                continue
+            if trip(a, task_b) + trip(b, task_a) + MIN_SWAP_GAIN <= current:
+                env.assignments[a], env.assignments[b] = task_b, task_a
+                env.tasks_swapped = getattr(env, "tasks_swapped", 0) + 1
+
+
 def assign_waiting_tasks(env, method="astar", stats=None):
     if method not in {"astar", "distance_map"}:
         raise ValueError("method must be 'astar' or 'distance_map'")
@@ -106,3 +134,4 @@ def assign_waiting_tasks(env, method="astar", stats=None):
         assign_task(env, task, distance_maps, stats)
 
     preempt_for_urgent_tasks(env, distance_maps, stats)
+    swap_tasks(env, distance_maps, stats)

@@ -89,26 +89,14 @@ class Environment:
         self.completion_times = []
         self.busy_turns = 0
         self.moving_turns = 0
-        # Turns since each working robot last got closer to its task than ever
-        # before (see allocation.release_stalled_tasks). Waiting, and also
-        # stepping back and forth, count as no progress.
-        self.stalled = [0] * len(self.robots)
+        self.stalled = [0] * len(self.robots)      # turns since each robot last got closer
         self.closest = [None] * len(self.robots)   # (task, best distance so far)
-        # (robot, task) -> first turn on which the robot may bid for the task again
-        self.cooldowns = {}
+        self.cooldowns = {}                        # (robot, task) -> turn it may bid again
         self.tasks_released = 0
 
     def check_action(self, action):
         if action not in ACTIONS:
             raise ValueError(f"Unknown action {action!r}; use 0-4")
-
-    def move_robot(self, i, action):
-        self.check_action(action)
-        d_row, d_col = ACTIONS[action]
-        row, col = self.robots[i]
-        new_pos = (row + d_row, col + d_col)
-        if self.is_free(new_pos):
-            self.robots[i] = new_pos
 
     def is_free(self, pos):
         row, col = pos
@@ -210,7 +198,7 @@ class Environment:
     def resolve_conflicts(self, desired):
         conflicts = self.find_conflicts(desired)
         seen = set()
-        # Cells an obstacle will move onto next turn: a robot left there is hit.
+        # Cells an obstacle moves onto next turn
         danger = self.obstacle_forecast(1)[0] if conflicts else set()
 
         while conflicts:
@@ -292,7 +280,7 @@ class Environment:
         row, col = self.robots[i]
         distance = abs(row - task[0]) + abs(col - task[1])
         if self.closest[i] is None or self.closest[i][0] != task:
-            self.closest[i] = (task, distance)      # a new task: start counting afresh
+            self.closest[i] = (task, distance)      # new task: start counting again
             self.stalled[i] = 0
         elif distance < self.closest[i][1]:
             self.closest[i] = (task, distance)

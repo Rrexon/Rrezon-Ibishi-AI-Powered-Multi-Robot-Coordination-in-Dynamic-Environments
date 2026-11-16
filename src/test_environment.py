@@ -519,9 +519,7 @@ def test_a_released_task_is_not_given_back_to_the_same_robot_during_the_cooldown
 
 
 def test_obstacle_sweeping_a_task_cell_does_not_pin_a_robot_for_ever():
-    # An obstacle shuttles between (0, 3) and (0, 4) (wall on one side, grid
-    # edge on the other), so the task cell (0, 4) is never safe to enter.
-    # The robot must eventually let the task go instead of waiting for ever.
+    # Obstacle shuttles between (0, 3) and (0, 4), so the task is never safe to reach
     env = Environment(5, {(0, 2)}, [(2, 2)], [(0, 4)], moving_obstacles=[((0, 3), (0, 1))])
     for _ in range(STALL_LIMIT + 15):
         assign_waiting_tasks(env)
@@ -533,8 +531,7 @@ def test_obstacle_sweeping_a_task_cell_does_not_pin_a_robot_for_ever():
 # ---------- safety rules in conflict resolution ----------
 
 def test_robot_about_to_be_hit_wins_a_cell_conflict():
-    # Both robots want (2, 2). Robot 1 is idle-equal in priority and has the
-    # higher number, but an obstacle is about to move onto its cell.
+    # Both want (2, 2); robot 1 would normally lose, but an obstacle is about to hit it
     env = Environment(5, set(), [(2, 1), (2, 3)], [], moving_obstacles=[((0, 3), (1, 0))])
     env.step([3, 2])
     assert env.robots == [(2, 1), (2, 2)]
@@ -544,3 +541,41 @@ def test_robot_collisions_are_reported_in_the_metrics():
     env = Environment(10, set(), [(0, 0)], [])
     env.step([4])
     assert env.metrics()["robot_collisions"] == 0
+
+
+# ---------- swapping tasks between robots ----------
+
+from allocation import swap_tasks
+
+
+def test_robots_that_crossed_over_swap_their_tasks():
+    # Each robot was given the task next to the other robot.
+    env = Environment(10, set(), [(0, 0), (0, 9)], [(0, 8), (0, 1)])
+    env.assignments = [(0, 8), (0, 1)]
+    swap_tasks(env)
+    assert env.assignments == [(0, 1), (0, 8)]
+    assert env.tasks_swapped == 1
+
+
+def test_no_swap_when_it_would_not_shorten_the_trips():
+    env = Environment(10, set(), [(0, 0), (0, 9)], [(0, 1), (0, 8)])
+    env.assignments = [(0, 1), (0, 8)]
+    swap_tasks(env)
+    assert env.assignments == [(0, 1), (0, 8)]
+
+
+def test_no_swap_while_a_robot_is_boxed_in():
+    # Robot 0 is walled in, so its trip length is unknown: never swap on a guess.
+    walls = {(0, 1), (1, 0)}
+    env = Environment(10, walls, [(0, 0), (0, 9)], [(0, 8), (5, 5)])
+    env.assignments = [(0, 8), (5, 5)]
+    swap_tasks(env)
+    assert env.assignments == [(0, 8), (5, 5)]
+
+
+def test_a_swap_never_hands_a_robot_a_task_it_is_cooling_down_from():
+    env = Environment(10, set(), [(0, 0), (0, 9)], [(0, 8), (0, 1)])
+    env.assignments = [(0, 8), (0, 1)]
+    env.cooldowns[(0, (0, 1))] = env.turn + COOLDOWN_TURNS
+    swap_tasks(env)
+    assert env.assignments == [(0, 8), (0, 1)]

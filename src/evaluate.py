@@ -3,9 +3,9 @@ from navigation import plan_actions
 from scenarios import make_main_scenario
 
 
-def run(env, turns, allocation_method="astar", allocation_stats=None):
+def run(env, turns):
     for _ in range(turns):
-        assign_waiting_tasks(env, allocation_method, allocation_stats)
+        assign_waiting_tasks(env)
         env.step(plan_actions(env, env.assignments))
     return env.metrics()
 

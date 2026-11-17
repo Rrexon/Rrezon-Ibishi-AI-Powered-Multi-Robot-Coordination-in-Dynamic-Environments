@@ -1,5 +1,7 @@
+import random
+
+from astar import distances_from
 from obstacles import move_obstacle
-import random 
 
 ACTIONS = {
     0: (-1, 0),  # up
@@ -10,7 +12,7 @@ ACTIONS = {
 }
 
 class Environment:
-    def __init__(self, grid_size, obstacles, robot_starts, task_locations,
+    def __init__(self, grid_size, walls, robot_starts, task_locations,
                  moving_obstacles=None, new_tasks=None, priorities=None,
                  seed=None, task_rate=0.0, random_obstacles=0):
         if not isinstance(grid_size, int) or grid_size < 1:
@@ -21,7 +23,7 @@ class Environment:
             raise ValueError("random_obstacles must be a non-negative integer")
 
         self.grid_size = grid_size
-        self.walls = set(obstacles)
+        self.walls = set(walls)
         self.robot_starts = list(robot_starts)
         if len(set(robot_starts)) != len(robot_starts):
             raise ValueError("Two robots start on the same cell")
@@ -93,6 +95,8 @@ class Environment:
         self.closest = [None] * len(self.robots)   # (task, best distance so far)
         self.cooldowns = {}                        # (robot, task) -> turn it may bid again
         self.tasks_released = 0
+        self.tasks_swapped = 0
+        self.task_distances = {}                   # task -> path distance from every cell
 
     def check_action(self, action):
         if action not in ACTIONS:
@@ -258,6 +262,7 @@ class Environment:
                 self.tasks.remove(pos)
                 self.completed += 1
                 self.priorities.pop(pos, None)
+                self.task_distances.pop(pos, None)
                 arrived = self.task_arrival.pop(pos, self.turn)
                 self.completion_times.append(self.turn - arrived)
                 for j in range(len(self.assignments)):
@@ -271,14 +276,19 @@ class Environment:
                     self.moving_turns += 1
             self.track_progress(i)
 
+    def path_distance(self, task, cell):
+        """Shortest path length from cell to task around the walls (one search per task)."""
+        if task not in self.task_distances:
+            self.task_distances[task] = distances_from(task, self.walls, self.grid_size)
+        return self.task_distances[task].get(cell, float("inf"))
+
     def track_progress(self, i):
         task = self.assignments[i]
         if task is None:
             self.stalled[i] = 0
             self.closest[i] = None
             return
-        row, col = self.robots[i]
-        distance = abs(row - task[0]) + abs(col - task[1])
+        distance = self.path_distance(task, self.robots[i])
         if self.closest[i] is None or self.closest[i][0] != task:
             self.closest[i] = (task, distance)      # new task: start counting again
             self.stalled[i] = 0
@@ -306,4 +316,5 @@ class Environment:
             "oldest_open_task": (max(self.turn - self.task_arrival[t] for t in self.tasks)
                                  if self.tasks else None),
             "tasks_released": self.tasks_released,
+            "tasks_swapped": self.tasks_swapped,
         }

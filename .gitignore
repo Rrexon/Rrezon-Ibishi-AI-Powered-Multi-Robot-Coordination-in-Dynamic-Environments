@@ -216,3 +216,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local notes for AI assistants (not part of the project)
+CLAUDE.md

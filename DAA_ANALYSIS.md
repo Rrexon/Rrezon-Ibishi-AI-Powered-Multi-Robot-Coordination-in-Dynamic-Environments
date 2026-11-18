@@ -41,6 +41,13 @@ environment keeps the real path distance from every cell to each task. This is o
 Dijkstra search per task, `O(V log V)`, done once when the task is first assigned, and
 an `O(1)` lookup per robot per turn after that. It uses `O(K V)` memory.
 
+**Obstacle lanes** (`obstacles.py`). An obstacle's movement is fully predictable and
+repeats, so the set of cells it will ever pass through (its lane) is found by moving it
+until it returns to a position and direction it has had before. There are at most `4V`
+such states, so this is `O(V)` per obstacle, `O(M V)` once per world. New tasks are never
+placed in a lane: an obstacle that keeps returning to a cell can make that cell
+permanently unsafe to enter, and a task there could never be delivered.
+
 **One turn in total:** `O(R K V log V)` for allocation plus `O(R V log V)` for planning.
 Allocation dominates when many tasks are waiting.
 
@@ -62,10 +69,10 @@ python charts.py
 
 | Grid | Mean runtime | Median | Tasks completed | Completion rate | Obstacle hits |
 |---:|---:|---:|---:|---:|---:|
-| 10x10 | 0.059 s | 0.053 s | 20.1 | 0.93 | 1.70 |
-| 20x20 | 0.051 s | 0.049 s | 20.7 | 0.98 | 0.00 |
-| 30x30 | 0.120 s | 0.119 s | 23.3 | 0.95 | 0.00 |
-| 40x40 | 0.193 s | 0.174 s | 20.3 | 0.94 | 0.00 |
+| 10x10 | 0.039 s | 0.027 s | 19.6 | 0.94 | 0.00 |
+| 20x20 | 0.049 s | 0.046 s | 21.4 | 0.97 | 0.00 |
+| 30x30 | 0.098 s | 0.093 s | 20.1 | 0.95 | 0.00 |
+| 40x40 | 0.175 s | 0.189 s | 21.5 | 0.96 | 0.00 |
 
 ![Runtime vs grid size](daa_results/grid.svg)
 
@@ -73,10 +80,10 @@ python charts.py
 
 | Robots | Mean runtime | Median | Tasks completed | Completion rate | Obstacle hits |
 |---:|---:|---:|---:|---:|---:|
-| 1 | 0.044 s | 0.043 s | 14.9 | 0.66 | 0.00 |
-| 2 | 0.062 s | 0.061 s | 19.8 | 0.95 | 0.00 |
-| 4 | 0.054 s | 0.052 s | 20.7 | 0.98 | 0.00 |
-| 8 | 0.073 s | 0.074 s | 23.4 | 0.97 | 0.00 |
+| 1 | 0.035 s | 0.035 s | 14.9 | 0.74 | 0.10 |
+| 2 | 0.053 s | 0.054 s | 19.8 | 0.94 | 0.00 |
+| 4 | 0.047 s | 0.044 s | 21.4 | 0.97 | 0.00 |
+| 8 | 0.055 s | 0.057 s | 22.7 | 0.98 | 0.00 |
 
 ![Runtime vs robots](daa_results/robots.svg)
 
@@ -84,29 +91,28 @@ python charts.py
 
 | Initial tasks | Mean runtime | Median | Tasks completed | Completion rate | Obstacle hits |
 |---:|---:|---:|---:|---:|---:|
-| 1 | 0.038 s | 0.039 s | 14.6 | 0.95 | 0.00 |
-| 3 | 0.049 s | 0.046 s | 18.2 | 0.95 | 0.00 |
-| 6 | 0.051 s | 0.050 s | 20.7 | 0.98 | 0.00 |
-| 12 | 0.065 s | 0.063 s | 27.1 | 0.96 | 0.00 |
+| 1 | 0.034 s | 0.034 s | 15.5 | 0.95 | 0.00 |
+| 3 | 0.036 s | 0.033 s | 16.0 | 0.99 | 0.00 |
+| 6 | 0.047 s | 0.044 s | 21.4 | 0.97 | 0.00 |
+| 12 | 0.057 s | 0.058 s | 27.8 | 0.98 | 0.00 |
 
 ![Runtime vs tasks](daa_results/tasks.svg)
 
 ## What the numbers show
 
 - **Runtime grows much more slowly than the worst case.** From 20x20 to 40x40 the grid
-  has 4 times as many cells and the runtime grows about 3.8 times, close to the
-  `V log V` bound for a single search. But 8 robots cost only 1.7 times as much as one,
+  has 4 times as many cells and the runtime grows about 3.6 times, close to the
+  `V log V` bound for a single search. But 8 robots cost only 1.6 times as much as one,
   and 12 tasks 1.7 times as much as one, far below the `R K` factor in the bound,
   because most searches stop early and most swap pairs are rejected without a search.
-- **Small grids are not the cheapest.** 10x10 costs more than 20x20: four robots on 100
-  cells meet each other and the obstacles all the time, so there are more re-plans and
-  conflicts per turn. Runtime depends on crowding, not only on size.
-- **Crowding is also where safety suffers.** All the obstacle hits are on the 10x10
-  grid, where a robot can be cornered with no free cell to step into.
-- **One robot cannot keep up.** A single robot finishes only 66% of the tasks in the
-  run; two robots reach 95%.
+- **Bigger grids cost more mainly because trips are longer.** Each A* search has more
+  cells to cover, while the number of tasks completed stays about the same (20-21).
+- **Obstacle hits are almost zero.** Across all three tests there was one hit per ten
+  runs, only with a single robot.
+- **One robot cannot keep up.** A single robot finishes only 74% of the tasks in the
+  run; two robots reach 94%.
 - **The system is fast enough for real time.** A 200-turn run takes well under a second,
-  about 0.2-1 ms per turn at these sizes.
+  about 0.2-0.9 ms per turn at these sizes.
 
 Timings depend on the machine; the medians are close to the means, so a few slow runs do
 not distort the averages. Compare the ratios, not the absolute values. The averages are
@@ -118,5 +124,6 @@ in `daa_results/*.csv`; the commands above reproduce them.
   improves on it but does not guarantee the best assignment either.
 - Robots look one move ahead at obstacles. A robot in a dead end, or boxed in by other
   robots, can still be hit.
-- A task that an obstacle keeps sweeping may never be safe to reach. Robots give it up
-  after 12 turns without progress and retry later, so it stays open.
+- New tasks are kept out of obstacle lanes, but an area that can only be reached by
+  crossing a lane can still take robots a while to reach. Robots that make no progress
+  for 12 turns give the task up and another robot retries later.

@@ -19,3 +19,12 @@ def move_obstacle(obstacle, grid_size, walls=()):
         next_cell = position
 
     return (next_cell, (d_row, d_col))
+
+def obstacle_lane(obstacle, grid_size, walls=()):
+    """Every cell an obstacle will ever pass through; its movement repeats, so this ends."""
+    seen, lane = set(), set()
+    while obstacle not in seen:
+        seen.add(obstacle)
+        lane.add(obstacle[0])
+        obstacle = move_obstacle(obstacle, grid_size, walls)
+    return lane

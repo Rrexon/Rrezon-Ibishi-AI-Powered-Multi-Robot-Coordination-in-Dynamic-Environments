@@ -4,6 +4,7 @@ all run exactly the same world."""
 import random
 
 from environment import Environment
+from obstacles import obstacle_lane
 
 GRID_SIZE = 20
 WALLS = {(5, 8), (5, 9), (5, 10)}
@@ -120,10 +121,17 @@ def make_random_scenario(seed=None, grid_size=20, n_robots=3, n_tasks=3,
     def near_robot(cell):
         return any(abs(cell[0] - r) + abs(cell[1] - c) <= 2 for r, c in robot_starts)
 
+    # ...and their lanes never cross a task, which would keep that task unreachable.
     spots = [c for c in free if c not in taken and not near_robot(c)]
-    if n_moving > len(spots):
-        raise ValueError("Not enough free cells for the requested moving obstacles")
-    moving = [(cell, rng.choice(DIRECTIONS)) for cell in rng.sample(spots, n_moving)]
+    moving = []
+    for _ in range(n_moving):
+        direction = rng.choice(DIRECTIONS)
+        rng.shuffle(spots)
+        cell = next((c for c in spots if not obstacle_lane((c, direction), size, walls) & set(tasks)), None)
+        if cell is None:
+            raise ValueError("Not enough free cells for the requested moving obstacles")
+        moving.append((cell, direction))
+        spots.remove(cell)
 
     env = Environment(size, walls, robot_starts, tasks, moving, None, priorities,
                       seed=rng.randrange(2 ** 31), task_rate=task_rate)

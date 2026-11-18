@@ -1,7 +1,7 @@
 import random
 
 from astar import distances_from
-from obstacles import move_obstacle
+from obstacles import move_obstacle, obstacle_lane
 
 ACTIONS = {
     0: (-1, 0),  # up
@@ -84,6 +84,9 @@ class Environment:
             self.obstacles.add(position)
         self.turn = 0
         self.spawn_random_obstacles()
+        # Cells a moving obstacle passes through; new tasks are never placed there
+        self.lanes = set().union(*(obstacle_lane(o, self.grid_size, self.walls)
+                                   for o in self.moving_obstacles))
         self.obstacle_hits = 0
         self.previous_conflicts = set()
         self.priorities = dict(self.initial_priorities)
@@ -139,19 +142,23 @@ class Environment:
 
     def spawn_random_obstacles(self):
         directions = [(0, 1), (0, -1), (1, 0), (-1, 0)]
+        keep_clear = set(self.tasks) | self.reserved_cells()
         for _ in range(self.random_obstacles):
-            cells = self.free_cells()
-            if not cells:
-                return
-            cell = self.rng.choice(cells)
             direction = self.rng.choice(directions)
+            cells = self.free_cells()
+            self.rng.shuffle(cells)
+            # An obstacle whose lane crosses a task would keep that task unreachable
+            cell = next((c for c in cells if not obstacle_lane(
+                (c, direction), self.grid_size, self.walls) & keep_clear), None)
+            if cell is None:
+                return
             self.moving_obstacles.append((cell, direction))
             self.obstacles.add(cell)
 
     def maybe_spawn_task(self):
         if self.rng.random() >= self.task_rate:
             return
-        cells = self.free_cells()
+        cells = [cell for cell in self.free_cells() if cell not in self.lanes]
         if not cells:
             return
         cell = self.rng.choice(cells)

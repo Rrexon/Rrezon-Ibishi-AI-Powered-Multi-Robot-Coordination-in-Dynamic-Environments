@@ -579,3 +579,30 @@ def test_a_swap_never_hands_a_robot_a_task_it_is_cooling_down_from():
     env.cooldowns[(0, (0, 1))] = env.turn + COOLDOWN_TURNS
     swap_tasks(env)
     assert env.assignments == [(0, 8), (0, 1)]
+
+
+# ---------- obstacle lanes ----------
+
+from obstacles import obstacle_lane
+from scenarios import make_random_scenario
+
+
+def test_lane_of_an_obstacle_trapped_in_a_short_dead_end():
+    # Wall above (0, 3) and the grid edge below: it bounces between rows 1 and 3
+    lane = obstacle_lane(((2, 3), (1, 0)), 4, walls={(0, 3)})
+    assert lane == {(1, 3), (2, 3), (3, 3)}
+
+
+def test_new_tasks_never_appear_in_an_obstacle_lane():
+    env = Environment(6, set(), [(0, 0)], [], moving_obstacles=[((3, 1), (0, 1))],
+                      seed=1, task_rate=1.0)
+    for _ in range(30):
+        env.step([4])
+    assert env.tasks, "tasks should still appear elsewhere"
+    assert not set(env.tasks) & {(3, c) for c in range(6)}
+
+
+def test_random_worlds_keep_obstacle_lanes_off_the_tasks():
+    for seed in range(20):
+        env = make_random_scenario(seed=seed, n_tasks=6, n_moving=6)
+        assert not env.lanes & set(env.tasks)

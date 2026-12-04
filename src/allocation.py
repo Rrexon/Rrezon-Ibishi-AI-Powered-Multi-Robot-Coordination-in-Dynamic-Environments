@@ -1,4 +1,4 @@
-from astar import astar
+from astar import astar, heuristic
 
 STALL_LIMIT = 12      # turns without getting closer before a robot gives up its task
 COOLDOWN_TURNS = 25   # turns before that robot may bid for the task again
@@ -25,20 +25,22 @@ def bid(env, robot_index, task):
     return len(path) - 1
 
 
-def run_auction(env, task):
-    """The free robot with the lowest bid wins the task."""
+def cheapest_robot(env, task, robots):
+    """The robot in `robots` with the lowest bid for the task (ties: lower number), or None."""
     best_robot = None
     best_bid = float("inf")
-
-    for i in range(len(env.robots)):
-        if env.assignments[i] is not None:
-            continue
+    for i in robots:
         b = bid(env, i, task)
         if b < best_bid:
             best_bid = b
             best_robot = i
-
     return best_robot
+
+
+def run_auction(env, task):
+    """The free robot with the lowest bid wins the task."""
+    free = [i for i, current in enumerate(env.assignments) if current is None]
+    return cheapest_robot(env, task, free)
 
 
 def assign_task(env, task):
@@ -51,32 +53,13 @@ def assign_task(env, task):
 def preempt_for_urgent_tasks(env):
     # Most urgent waiting tasks first
     for task in sorted(env.waiting_tasks(), key=env.priority_of, reverse=True):
-        best_robot = None
-        best_bid = float("inf")
-
-        for i in range(len(env.robots)):
-            current = env.assignments[i]
-
-            # A free robot was already offered this task by the normal auction
-            if current is None:
-                continue
-
-            # Only take a robot away from a LESS urgent task
-            if env.priority_of(current) >= env.priority_of(task):
-                continue
-
-            b = bid(env, i, task)
-            if b < best_bid:
-                best_bid = b
-                best_robot = i
-
+        # Only busy robots on a LESS urgent task; free robots already had the normal auction
+        candidates = [i for i, current in enumerate(env.assignments)
+                      if current is not None and env.priority_of(current) < env.priority_of(task)]
+        best_robot = cheapest_robot(env, task, candidates)
         if best_robot is not None:
             # The robot's old task is no longer assigned, so it is waiting again
             env.assignments[best_robot] = task
-
-
-def manhattan(a, b):
-    return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
 
 def swap_tasks(env):
@@ -97,8 +80,8 @@ def swap_tasks(env):
             if current == float("inf"):
                 continue
             # Manhattan distance never overestimates, so this rules out most pairs without A*
-            lower_bound = (manhattan(env.robots[a], task_b)
-                           + manhattan(env.robots[b], task_a))
+            lower_bound = (heuristic(env.robots[a], task_b)
+                           + heuristic(env.robots[b], task_a))
             if lower_bound + MIN_SWAP_GAIN > current:
                 continue
             if trip(a, task_b) + trip(b, task_a) + MIN_SWAP_GAIN <= current:

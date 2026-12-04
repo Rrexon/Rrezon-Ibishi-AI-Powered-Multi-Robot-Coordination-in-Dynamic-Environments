@@ -1,3 +1,6 @@
+from astar import reachable
+
+
 def is_blocked(cell, grid_size, walls):
     row, col = cell
     if not (0 <= row < grid_size and 0 <= col < grid_size):
@@ -28,3 +31,11 @@ def obstacle_lane(obstacle, grid_size, walls=()):
         lane.add(obstacle[0])
         obstacle = move_obstacle(obstacle, grid_size, walls)
     return lane
+
+
+def lane_allowed(lane, lanes, tasks, robots, grid_size, walls):
+    """A new lane must not cross a task or cut one off from every robot:
+    a task reachable only through a lane may never be safe to reach."""
+    if lane & tasks:
+        return False
+    return tasks <= reachable(robots, walls | lanes | lane, grid_size)

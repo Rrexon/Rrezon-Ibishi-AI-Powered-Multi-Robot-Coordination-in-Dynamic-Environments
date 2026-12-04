@@ -18,6 +18,18 @@ def get_neighbors(position, obstacles, grid_size):
             and cell not in obstacles]
 
 
+def reachable(starts, blocked, grid_size):
+    """Every cell reachable from any of `starts` without entering a blocked cell."""
+    seen = set(starts)
+    stack = list(starts)
+    while stack:
+        for cell in get_neighbors(stack.pop(), blocked, grid_size):
+            if cell not in seen:
+                seen.add(cell)
+                stack.append(cell)
+    return seen
+
+
 def reconstruct_path(came_from, current):
     path = [current]
     while current in came_from:

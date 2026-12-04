@@ -4,7 +4,7 @@ all run exactly the same world."""
 import random
 
 from environment import Environment
-from obstacles import obstacle_lane
+from obstacles import lane_allowed, obstacle_lane
 
 GRID_SIZE = 20
 WALLS = {(5, 8), (5, 9), (5, 10)}
@@ -121,19 +121,36 @@ def make_random_scenario(seed=None, grid_size=20, n_robots=3, n_tasks=3,
     def near_robot(cell):
         return any(abs(cell[0] - r) + abs(cell[1] - c) <= 2 for r, c in robot_starts)
 
-    # ...and their lanes never cross a task, which would keep that task unreachable.
+    # ...and their lanes never cross a task or cut one off from the robots.
     spots = [c for c in free if c not in taken and not near_robot(c)]
     moving = []
+    lanes = set()
     for _ in range(n_moving):
         direction = rng.choice(DIRECTIONS)
         rng.shuffle(spots)
-        cell = next((c for c in spots if not obstacle_lane((c, direction), size, walls) & set(tasks)), None)
+        cell = next((c for c in spots if lane_allowed(obstacle_lane((c, direction), size, walls),
+                                                      lanes, set(tasks), robot_starts, size, walls)),
+                    None)
         if cell is None:
             raise ValueError("Not enough free cells for the requested moving obstacles")
         moving.append((cell, direction))
         spots.remove(cell)
+        lanes |= obstacle_lane((cell, direction), size, walls)
 
     env = Environment(size, walls, robot_starts, tasks, moving, None, priorities,
                       seed=rng.randrange(2 ** 31), task_rate=task_rate)
     env.scenario_seed = seed
     return env
+
+
+# World types used to train the RL policy and to compare it with the rule-based robots
+WORLD_TYPES = {
+    "normal": {},
+    "maze": {"n_walls": 30},
+    "crowded": {"grid_size": 10, "n_robots": 8, "n_walls": 4, "n_moving": 3},
+    "hard": {"grid_size": 12, "n_robots": 8, "n_walls": 8, "n_moving": 6},  # rules get hit here
+}
+
+
+def make_world(kind, seed):
+    return make_random_scenario(seed=seed, **WORLD_TYPES[kind])

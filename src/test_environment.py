@@ -606,3 +606,38 @@ def test_random_worlds_keep_obstacle_lanes_off_the_tasks():
     for seed in range(20):
         env = make_random_scenario(seed=seed, n_tasks=6, n_moving=6)
         assert not env.lanes & set(env.tasks)
+        assert set(env.tasks) <= env.open_area, "no task is cut off behind a lane"
+
+
+def test_new_tasks_never_appear_behind_an_obstacle_lane():
+    # Column 2 is a wall except row 4, and an obstacle sweeps row 4: the right side
+    # can only be reached through the lane
+    walls = {(0, 2), (1, 2), (2, 2), (3, 2)}
+    env = Environment(5, walls, [(0, 0)], [], moving_obstacles=[((4, 3), (0, 1))],
+                      seed=1, task_rate=1.0)
+    for _ in range(30):
+        env.step([4])
+    assert env.tasks, "tasks should still appear on the robot's side"
+    assert all(col < 2 for _, col in env.tasks)
+
+
+# ---------- per-robot events (RL rewards) ----------
+
+def test_events_record_a_delivery_with_its_priority():
+    env = Environment(5, set(), [(0, 0)], [(0, 1)], priorities={(0, 1): 3})
+    env.step([3])
+    assert env.events == [{"hit": False, "turned_back": False, "delivered": 3}]
+
+
+def test_events_record_the_robot_turned_back():
+    env = Environment(20, set(), [(2, 2), (2, 4)], [])
+    env.step([3, 2])
+    assert [e["turned_back"] for e in env.events] == [False, True]
+
+
+def test_events_record_an_obstacle_hit_and_reset_next_turn():
+    env = Environment(5, set(), [(0, 1)], [], moving_obstacles=[((0, 0), (0, 1))])
+    env.step([4])
+    assert env.events[0]["hit"] and env.obstacle_hits == 1
+    env.step([1])
+    assert not env.events[0]["hit"]

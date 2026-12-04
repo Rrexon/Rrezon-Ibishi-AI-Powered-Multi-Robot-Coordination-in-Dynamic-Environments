@@ -1,7 +1,7 @@
 import random
 
-from astar import distances_from
-from obstacles import move_obstacle, obstacle_lane
+from astar import distances_from, reachable
+from obstacles import lane_allowed, move_obstacle, obstacle_lane
 
 ACTIONS = {
     0: (-1, 0),  # up
@@ -87,6 +87,9 @@ class Environment:
         # Cells a moving obstacle passes through; new tasks are never placed there
         self.lanes = set().union(*(obstacle_lane(o, self.grid_size, self.walls)
                                    for o in self.moving_obstacles))
+        # Cells robots reach without crossing a lane; only these get new tasks
+        self.open_area = reachable(self.robots, self.walls | self.lanes,
+                                   self.grid_size) - self.lanes
         self.obstacle_hits = 0
         self.previous_conflicts = set()
         self.priorities = dict(self.initial_priorities)
@@ -100,6 +103,12 @@ class Environment:
         self.tasks_released = 0
         self.tasks_swapped = 0
         self.task_distances = {}                   # task -> path distance from every cell
+        self.clear_events()
+
+    def clear_events(self):
+        """Per-robot events of the last turn, used for RL rewards."""
+        self.events = [{"hit": False, "turned_back": False, "delivered": 0}
+                       for _ in self.robots]
 
     def check_action(self, action):
         if action not in ACTIONS:
@@ -116,7 +125,10 @@ class Environment:
             for obstacle in self.moving_obstacles
         ]
         self.obstacles = self.walls | {position for position, _ in self.moving_obstacles}
-        self.obstacle_hits += sum(pos in self.obstacles for pos in self.robots)
+        for i, pos in enumerate(self.robots):
+            if pos in self.obstacles:
+                self.obstacle_hits += 1
+                self.events[i]["hit"] = True
 
     def obstacle_forecast(self, steps=2):
         """Where the moving obstacles will be after 1, 2, ... `steps` moves.
@@ -143,22 +155,25 @@ class Environment:
     def spawn_random_obstacles(self):
         directions = [(0, 1), (0, -1), (1, 0), (-1, 0)]
         keep_clear = set(self.tasks) | self.reserved_cells()
+        lanes = set().union(*(obstacle_lane(o, self.grid_size, self.walls)
+                              for o in self.moving_obstacles))
         for _ in range(self.random_obstacles):
             direction = self.rng.choice(directions)
             cells = self.free_cells()
             self.rng.shuffle(cells)
-            # An obstacle whose lane crosses a task would keep that task unreachable
-            cell = next((c for c in cells if not obstacle_lane(
-                (c, direction), self.grid_size, self.walls) & keep_clear), None)
+            cell = next((c for c in cells if lane_allowed(
+                obstacle_lane((c, direction), self.grid_size, self.walls), lanes,
+                keep_clear, self.robots, self.grid_size, self.walls)), None)
             if cell is None:
                 return
             self.moving_obstacles.append((cell, direction))
             self.obstacles.add(cell)
+            lanes |= obstacle_lane((cell, direction), self.grid_size, self.walls)
 
     def maybe_spawn_task(self):
         if self.rng.random() >= self.task_rate:
             return
-        cells = [cell for cell in self.free_cells() if cell not in self.lanes]
+        cells = [cell for cell in self.free_cells() if cell in self.open_area]
         if not cells:
             return
         cell = self.rng.choice(cells)
@@ -230,6 +245,7 @@ class Environment:
                 loser = b          # equal priority: lower robot number wins
 
             desired[loser] = self.robots[loser]
+            self.events[loser]["turned_back"] = True
             conflicts = self.find_conflicts(desired)
 
         self.collisions_avoided += len(seen - self.previous_conflicts)
@@ -245,6 +261,7 @@ class Environment:
         assigned_before = [task is not None for task in self.assignments]
         positions_before = list(self.robots)
 
+        self.clear_events()
         self.update_obstacles()
         self.turn += 1
         if self.turn in self.task_schedule:
@@ -264,8 +281,9 @@ class Environment:
                 if self.robots[a] == self.robots[b]:
                     self.collisions += 1
 
-        for pos in self.robots:
+        for i, pos in enumerate(self.robots):
             if pos in self.tasks:
+                self.events[i]["delivered"] = self.priority_of(pos)  # priority of the task
                 self.tasks.remove(pos)
                 self.completed += 1
                 self.priorities.pop(pos, None)

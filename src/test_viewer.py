@@ -10,9 +10,9 @@ from scenarios import make_random_scenario
 from viewer import Viewer
 
 
-def run_viewer(env, turns):
+def run_viewer(env, turns, net=None):
     pygame.init()
-    viewer = Viewer(env, seed=0, screen_size=(1366, 768))
+    viewer = Viewer(env, seed=0, screen_size=(1366, 768), net=net)
     screen = pygame.display.set_mode(viewer.size)
     for turn in range(turns):
         viewer.step(turn * 300)
@@ -39,3 +39,10 @@ def test_viewer_draws_a_map_file_with_overlays_off():
     viewer = run_viewer(load_map(path, seed=1, task_rate=0.1), 5)
     viewer.show_paths = viewer.show_danger = False
     viewer.draw(pygame.display.get_surface(), 2000, paused=True, speed=3)
+
+
+def test_viewer_runs_with_an_rl_network():
+    from rl import QNetwork
+    env = make_random_scenario(seed=3, grid_size=10, n_robots=4)
+    run_viewer(env, 10, net=QNetwork())
+    assert env.turn == 10

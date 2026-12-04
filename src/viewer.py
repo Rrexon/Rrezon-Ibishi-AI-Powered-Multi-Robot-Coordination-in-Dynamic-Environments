@@ -119,8 +119,9 @@ def dashed_path(surface, color, points, width, dash, phase):
 class Viewer:
     """One world on screen: runs turns, remembers what happened and draws it."""
 
-    def __init__(self, env, seed, screen_size, show_paths=True, show_danger=True):
+    def __init__(self, env, seed, screen_size, show_paths=True, show_danger=True, net=None):
         self.env, self.seed = env, seed
+        self.net = net    # trained Q-network, or None for the rule-based robots
         self.show_paths, self.show_danger = show_paths, show_danger
 
         # Sizes follow the screen so the window is as large as it can be
@@ -181,7 +182,11 @@ class Viewer:
                 self.events.append((now, label, env.robots[i], color))
 
         forecast = env.obstacle_forecast(2)
-        actions = plan_actions(env, env.assignments)
+        if self.net is None:
+            actions = plan_actions(env, env.assignments)
+        else:
+            from rl import choose   # imported here so the rule-based viewer does not need torch
+            actions = choose(env, self.net)[0]
         before = list(env.robots)
         open_tasks = {task: env.priority_of(task) for task in env.tasks}
         self.prev_robots = before
@@ -356,7 +361,7 @@ class Viewer:
         pygame.draw.circle(screen, color, (pill.x + px(12), pill.centery), px(4))
         text(screen, "label", state, (pill.x + px(21), pill.centery), color, "midleft")
         text(screen, "small", f"Seed {self.seed}  ·  {env.grid_size}×{env.grid_size} grid  ·  turn {env.turn}"
-             f"  ·  {speed:g} turns/s", (left, y + px(32)), MUTED)
+             f"  ·  {speed:g} turns/s" + ("  ·  RL" if self.net else ""), (left, y + px(32)), MUTED)
         y += px(62)
 
         avg = metrics["avg_completion_time"]

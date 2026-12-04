@@ -3,6 +3,7 @@
     python main.py                                   # a new random world every run
     python main.py --seed 42                         # replay a world
     python main.py --map ../maps/warehouse.txt --task-rate 0.1
+    python main.py --rl                              # moves picked by the trained RL policy
 
 Keys: Space pause, N step, R new world, +/- speed, P paths, D danger zones, Esc quit.
 """
@@ -27,6 +28,7 @@ def parse_args():
     parser.add_argument("--task-rate", type=float, help="chance of a task per turn")
     parser.add_argument("--corners", action="store_true", help="start robots near corners")
     parser.add_argument("--fps", type=float, default=3, help="simulation turns per second")
+    parser.add_argument("--rl", action="store_true", help="use the trained RL policy")
     return parser.parse_args()
 
 
@@ -52,6 +54,12 @@ def main():
     import pygame  # imported here so --help works without pygame installed
     from viewer import Viewer, use_real_pixels
 
+    net = None
+    if args.rl:
+        from rl import load_policy
+        from train import MODEL_PATH
+        net = load_policy(MODEL_PATH)
+
     use_real_pixels()
     pygame.init()
     info = pygame.display.Info()
@@ -59,7 +67,7 @@ def main():
     def new_world(seed, show_paths=True, show_danger=True):
         print(f"World seed: {seed} (replay with --seed {seed})")
         return Viewer(make_environment(args, seed), seed, (info.current_w, info.current_h),
-                      show_paths, show_danger)
+                      show_paths, show_danger, net)
 
     viewer = new_world(args.seed if args.seed is not None else random.randrange(10 ** 6))
     screen = pygame.display.set_mode(viewer.size)

@@ -1,5 +1,7 @@
 from astar import reachable
 
+DIRECTIONS = [(0, 1), (0, -1), (1, 0), (-1, 0)]   # right, left, down, up: how obstacles move
+
 
 def is_blocked(cell, grid_size, walls):
     row, col = cell

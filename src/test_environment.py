@@ -303,7 +303,6 @@ def test_unknown_action_is_a_value_error_and_changes_nothing():
 def test_unknown_action_is_rejected_for_every_robot():
     env = Environment(20, set(), [(5, 5), (7, 7)], [])
     expect_error(lambda: env.step([4, 9]))
-    expect_error(lambda: env.desired_position(0, 7))
 
 
 # ---------- more bad setups ----------

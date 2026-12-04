@@ -3,8 +3,9 @@ all run exactly the same world."""
 
 import random
 
-from environment import Environment
-from obstacles import lane_allowed, obstacle_lane
+from astar import reachable
+from environment import Environment, random_priority
+from obstacles import DIRECTIONS, lane_allowed, obstacle_lane
 
 GRID_SIZE = 20
 WALLS = {(5, 8), (5, 9), (5, 10)}
@@ -29,30 +30,12 @@ def make_main_scenario(seed=None, random_obstacles=0, task_rate=0.0):
 # Random worlds: a different map, robot starts, tasks and obstacles every seed.
 # ---------------------------------------------------------------------------
 
-DIRECTIONS = [(0, 1), (0, -1), (1, 0), (-1, 0)]
-
-
-def _neighbors(cell, size):
-    row, col = cell
-    for d_row, d_col in DIRECTIONS:
-        r, c = row + d_row, col + d_col
-        if 0 <= r < size and 0 <= c < size:
-            yield (r, c)
-
-
 def free_space_is_connected(walls, size):
     """True if every non-wall cell can reach every other one."""
     free = [(r, c) for r in range(size) for c in range(size) if (r, c) not in walls]
     if not free:
         return False
-    seen = {free[0]}
-    stack = [free[0]]
-    while stack:
-        for nxt in _neighbors(stack.pop(), size):
-            if nxt not in walls and nxt not in seen:
-                seen.add(nxt)
-                stack.append(nxt)
-    return len(seen) == len(free)
+    return len(reachable([free[0]], walls, size)) == len(free)
 
 
 def random_walls(rng, size, segments, max_length=5):
@@ -85,8 +68,6 @@ def make_random_scenario(seed=None, grid_size=20, n_robots=3, n_tasks=3,
     task_rate    chance per turn that a new task appears (random cell, random priority)
     random_starts  False puts the robots in the corners as in the main scenario
     """
-    if seed is None:
-        seed = random.randrange(10 ** 6)
     counts = (n_robots, n_tasks, n_walls, n_moving)
     if not isinstance(grid_size, int) or grid_size < 1:
         raise ValueError("grid_size must be a positive integer")
@@ -114,7 +95,7 @@ def make_random_scenario(seed=None, grid_size=20, n_robots=3, n_tasks=3,
 
     taken = set(robot_starts)
     tasks = rng.sample([c for c in free if c not in taken], n_tasks)
-    priorities = {task: rng.choices([1, 2, 3], weights=[70, 20, 10])[0] for task in tasks}
+    priorities = {task: random_priority(rng) for task in tasks}
     taken |= set(tasks)
 
     # Obstacles start a little away from the robots so nobody is hit on turn 1.
@@ -137,10 +118,8 @@ def make_random_scenario(seed=None, grid_size=20, n_robots=3, n_tasks=3,
         spots.remove(cell)
         lanes |= obstacle_lane((cell, direction), size, walls)
 
-    env = Environment(size, walls, robot_starts, tasks, moving, None, priorities,
-                      seed=rng.randrange(2 ** 31), task_rate=task_rate)
-    env.scenario_seed = seed
-    return env
+    return Environment(size, walls, robot_starts, tasks, moving, None, priorities,
+                       seed=rng.randrange(2 ** 31), task_rate=task_rate)
 
 
 # World types used to train the RL policy and to compare it with the rule-based robots

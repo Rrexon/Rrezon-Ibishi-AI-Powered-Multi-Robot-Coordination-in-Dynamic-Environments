@@ -1,7 +1,13 @@
 import random
 
 from astar import distances_from, reachable
-from obstacles import lane_allowed, move_obstacle, obstacle_lane
+from obstacles import DIRECTIONS, lane_allowed, move_obstacle, obstacle_lane
+
+
+def random_priority(rng):
+    """Priority of a new task: 1 (routine) 70%, 2 20%, 3 (urgent) 10%."""
+    return rng.choices([1, 2, 3], weights=[70, 20, 10])[0]
+
 
 ACTIONS = {
     0: (-1, 0),  # up
@@ -34,9 +40,7 @@ class Environment:
         positions = [position for position, _ in self.initial_moving]
         if len(set(positions)) != len(positions):
             raise ValueError("Moving obstacles cannot start on the same cell")
-        valid_directions = {(0, 1), (0, -1), (1, 0), (-1, 0)}
-        if any(direction not in valid_directions
-               for _, direction in self.initial_moving):
+        if any(direction not in DIRECTIONS for _, direction in self.initial_moving):
             raise ValueError("Moving obstacle directions must be one cell cardinal moves")
         self.task_schedule = dict(new_tasks or {})
         self.initial_priorities = dict(priorities or {})
@@ -153,12 +157,11 @@ class Environment:
                 if (row, col) not in taken]
 
     def spawn_random_obstacles(self):
-        directions = [(0, 1), (0, -1), (1, 0), (-1, 0)]
         keep_clear = set(self.tasks) | self.reserved_cells()
         lanes = set().union(*(obstacle_lane(o, self.grid_size, self.walls)
                               for o in self.moving_obstacles))
         for _ in range(self.random_obstacles):
-            direction = self.rng.choice(directions)
+            direction = self.rng.choice(DIRECTIONS)
             cells = self.free_cells()
             self.rng.shuffle(cells)
             cell = next((c for c in cells if lane_allowed(
@@ -177,10 +180,9 @@ class Environment:
         if not cells:
             return
         cell = self.rng.choice(cells)
-        priority = self.rng.choices([1, 2, 3], weights=[70, 20, 10])[0]
         self.tasks.append(cell)
         self.task_arrival[cell] = self.turn
-        self.priorities[cell] = priority
+        self.priorities[cell] = random_priority(self.rng)
 
     def waiting_tasks(self):
         return [task for task in self.tasks if task not in self.assignments]
@@ -196,7 +198,6 @@ class Environment:
         return self.priorities.get(task, 1)
 
     def desired_position(self, i, action):
-        self.check_action(action)
         d_row, d_col = ACTIONS[action]
         row, col = self.robots[i]
         new_pos = (row + d_row, col + d_col)

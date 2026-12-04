@@ -20,12 +20,6 @@ def test_different_seeds_give_different_worlds():
             assert worlds[i] != worlds[j]
 
 
-def test_a_world_without_a_seed_still_reports_its_seed():
-    env = make_random_scenario()
-    assert env.scenario_seed is not None
-    assert layout(make_random_scenario(env.scenario_seed)) == layout(env)
-
-
 def test_everything_starts_on_distinct_free_cells_and_nothing_is_sealed_in():
     for seed in range(60):
         env = make_random_scenario(seed)

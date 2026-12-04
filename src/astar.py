@@ -1,6 +1,7 @@
 """A* pathfinding for the four-direction grid."""
 
 import heapq
+from collections import deque
 
 
 def heuristic(position, goal):
@@ -66,19 +67,14 @@ def astar(start, goal, obstacles, grid_size):
 
 
 def distances_from(start, obstacles, grid_size):
-    """Return shortest distances from start to every reachable cell."""
-    frontier = [(0, start)]
+    """Return shortest distances from start to every reachable cell.
+    Breadth-first search: every move costs 1, so cells are reached in order of distance."""
     distances = {start: 0}
-
-    while frontier:
-        distance, current = heapq.heappop(frontier)
-        if distance != distances[current]:
-            continue
+    queue = deque([start])
+    while queue:
+        current = queue.popleft()
         for neighbor in get_neighbors(current, obstacles, grid_size):
-            new_distance = distance + 1
-            if new_distance >= distances.get(neighbor, float("inf")):
-                continue
-            distances[neighbor] = new_distance
-            heapq.heappush(frontier, (new_distance, neighbor))
-
+            if neighbor not in distances:
+                distances[neighbor] = distances[current] + 1
+                queue.append(neighbor)
     return distances

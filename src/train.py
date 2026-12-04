@@ -14,7 +14,7 @@ import torch
 from torch import nn
 
 from allocation import assign_waiting_tasks
-from rl import QNetwork, choose, reward
+from rl import QNetwork, choose, reward, team_rewards
 from scenarios import WORLD_TYPES, make_world
 
 TURNS = 100            # turns per training episode
@@ -31,11 +31,11 @@ MODEL_PATH = os.path.join(os.path.dirname(__file__), "..", "models", "rl_policy.
 def learn(net, target, optimizer, buffer):
     """One gradient step on a random batch from the replay buffer."""
     batch = random.sample(buffer, BATCH)
-    obs, choice, rew, next_obs = zip(*batch)
-    obs, choice = torch.tensor(obs), torch.tensor(choice)
+    obs, action, rew, next_obs = zip(*batch)
+    obs, action = torch.tensor(obs), torch.tensor(action)
     rew, next_obs = torch.tensor(rew), torch.tensor(next_obs)
 
-    q = net(obs).gather(1, choice.unsqueeze(1)).squeeze(1)
+    q = net(obs).gather(1, action.unsqueeze(1)).squeeze(1)
     with torch.no_grad():
         # Bellman target: reward now plus the discounted best value of the next state
         goal = rew + GAMMA * target(next_obs).max(1).values
@@ -61,21 +61,21 @@ def train(episodes, seed=0):
         # Exploration falls linearly over the first 60% of training
         epsilon = max(EPSILON_END, EPSILON_START - episode / (0.6 * episodes))
         env = make_world(kinds[episode % len(kinds)], episode % TRAIN_SEEDS)
-        pending = None             # last turn's (observations, choices, rewards)
+        pending = None             # last turn's (observations, actions, rewards)
         total_reward = 0.0
 
         for _ in range(TURNS):
             assign_waiting_tasks(env)
-            actions, observations, choices = choose(env, net, epsilon)
+            actions, observations = choose(env, net, epsilon)
             if pending is not None:
                 # The next observation is known only now, after this turn's allocation
                 for item in zip(*pending, observations):
                     buffer.append(item)
             had_task = [task is not None for task in env.assignments]
             env.step(actions)
-            rewards = [reward(env, i, had_task[i]) for i in range(len(env.robots))]
+            rewards = team_rewards([reward(env, i, had_task[i]) for i in range(len(env.robots))])
             total_reward += sum(rewards)
-            pending = (observations, choices, rewards)
+            pending = (observations, actions, rewards)
 
             if len(buffer) >= 1000:
                 learn(net, target, optimizer, buffer)

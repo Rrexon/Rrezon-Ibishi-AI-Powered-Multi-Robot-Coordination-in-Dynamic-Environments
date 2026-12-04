@@ -1,22 +1,21 @@
-"""Reinforcement learning on top of A*: a shared Q-network picks, for each robot,
-whether to follow A*, wait, or step aside."""
+"""Reinforcement learning on top of A* and the auction: one Q-network, shared by all
+robots, picks the move of every robot that has a task. The A* move is one of its inputs."""
 
 import random
 
 import torch
 from torch import nn
 
-from navigation import plan_actions, safe_neighbor, action_toward
+from navigation import plan_actions
 
-# The three choices the policy can make for a robot
-FOLLOW, WAIT, ASIDE = 0, 1, 2
-N_CHOICES = 3
+N_MOVES = 5               # the moves 0-4: up, down, left, right, stay (environment.ACTIONS)
 
 # Reward structure (brief, input c)
 DELIVERY_REWARD = 10      # per delivery, times the task priority (1-3)
 HIT_PENALTY = -50         # hit by a moving obstacle (tried -5, -20, -50)
 TURNED_BACK_PENALTY = -1  # lost a conflict with another robot
 TURN_COST = -0.1          # each turn spent on a task, so faster is better
+TEAM_SHARE = 0.0          # share of each reward that is the team average (0.5 tried: worse)
 
 VIEW = 2                  # the window reaches 2 cells each way: 5x5
 N_INPUTS = 4 * (2 * VIEW + 1) ** 2 + 5 + 2   # 4 layers, A* move one-hot, distance, priority
@@ -53,17 +52,6 @@ def danger_cells(env):
     return after_one | after_two
 
 
-def to_action(env, i, choice, astar_action, danger):
-    """Turn a choice (follow / wait / aside) into a move 0-4."""
-    if choice == FOLLOW:
-        return astar_action
-    if choice == ASIDE:
-        cell = safe_neighbor(env, i, danger)
-        if cell is not None:
-            return action_toward(env.robots[i], cell)
-    return 4
-
-
 def reward(env, i, had_task):
     """Reward for robot i after env.step, from its recorded events."""
     events = env.events[i]
@@ -77,15 +65,21 @@ def reward(env, i, had_task):
     return total
 
 
+def team_rewards(own):
+    """Mix each robot's own reward with the team average, so helping the others pays."""
+    average = sum(own) / len(own)
+    return [(1 - TEAM_SHARE) * r + TEAM_SHARE * average for r in own]
+
+
 class QNetwork(nn.Module):
-    """Observation in, one Q-value (expected future reward) per choice out."""
+    """Observation in, one Q-value (expected future reward) per move out."""
 
     def __init__(self):
         super().__init__()
         self.layers = nn.Sequential(
             nn.Linear(N_INPUTS, 64), nn.ReLU(),
             nn.Linear(64, 64), nn.ReLU(),
-            nn.Linear(64, N_CHOICES),
+            nn.Linear(64, N_MOVES),
         )
 
     def forward(self, x):
@@ -93,19 +87,24 @@ class QNetwork(nn.Module):
 
 
 def choose(env, net, epsilon=0.0, rng=random):
-    """One turn for all robots. Returns (actions, observations, choices).
-    With probability epsilon a robot picks a random choice (exploration)."""
+    """One move for every robot. Returns (actions, observations).
+    The network moves robots that have a task; idle robots wait, dodge or give way
+    by the rules. With probability epsilon a robot picks a random move (exploration)."""
     astar_actions = plan_actions(env, env.assignments)
     danger = danger_cells(env)
     observations = [observe(env, i, astar_actions[i], danger)
                     for i in range(len(env.robots))]
     with torch.no_grad():
         q_values = net(torch.tensor(observations))
-    choices = [rng.randrange(N_CHOICES) if rng.random() < epsilon
-               else int(q.argmax()) for q in q_values]
-    actions = [to_action(env, i, c, astar_actions[i], danger)
-               for i, c in enumerate(choices)]
-    return actions, observations, choices
+    actions = []
+    for i, q in enumerate(q_values):
+        if env.assignments[i] is None:
+            actions.append(astar_actions[i])
+        elif rng.random() < epsilon:
+            actions.append(rng.randrange(N_MOVES))
+        else:
+            actions.append(int(q.argmax()))
+    return actions, observations
 
 
 def load_policy(path):

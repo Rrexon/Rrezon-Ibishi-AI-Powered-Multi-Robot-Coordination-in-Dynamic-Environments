@@ -157,6 +157,30 @@ def test_busy_robot_does_not_bid():
     assert run_auction(env, (0, 8)) == 0
 
 
+def test_one_search_from_the_task_gives_every_robot_its_a_star_bid():
+    from astar import astar
+    from allocation import bids_from_task
+    from scenarios import make_world
+    for seed in range(15):
+        env = make_world("hard", seed)        # crowded, so robots often block each other
+        for _ in range(40):
+            under_obstacle = env.moving_obstacles[0][0]   # a blocked task cell: no bids
+            for task in env.tasks + [under_obstacle]:
+                bids = bids_from_task(env, task)
+                for i, start in enumerate(env.robots):
+                    path = astar(start, task, env.blocked_for(i), env.grid_size)
+                    expected = float("inf") if path is None else len(path) - 1
+                    assert bids.get(i, float("inf")) == expected, f"seed {seed}, robot {i}"
+            assign_waiting_tasks(env)
+            env.step(plan_actions(env, env.assignments))
+
+
+def test_a_robot_standing_on_the_task_bids_zero_and_blocks_the_others():
+    from allocation import bids_from_task
+    env = Environment(5, set(), [(0, 0), (0, 2)], [])
+    assert bids_from_task(env, (0, 0)) == {0: 0}
+
+
 def test_urgent_task_is_auctioned_first():
     env = Environment(20, set(), [(0, 0)], [(0, 3), (0, 8)], None, None,
                       {(0, 3): 1, (0, 8): 5})

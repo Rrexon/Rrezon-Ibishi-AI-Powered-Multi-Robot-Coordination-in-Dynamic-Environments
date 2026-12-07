@@ -1,3 +1,4 @@
+from allocation import assign_waiting_tasks
 from environment import Environment
 from navigation import action_toward, plan_actions
 
@@ -50,8 +51,24 @@ def test_plan_actions_treats_a_busy_robot_as_blocked():
     assert plan_actions(env, [(0, 5), (0, 9)]) == [4, 3]
 
 
+def test_planning_goes_around_a_parked_robot():
+    env = Environment(20, set(), [(0, 5), (0, 0)], [(0, 10)])
+    env.assignments[1] = (0, 10)
+    for turn in range(40):
+        env.step(plan_actions(env, env.assignments))
+    assert env.robots[1] == (0, 10), "Robot 1 must reach its task"
+    assert env.completed == 1
+
+
+def test_idle_robot_stays_put():
+    env = Environment(20, set(), [(0, 0), (5, 5)], [(0, 3)])
+    for turn in range(5):
+        assign_waiting_tasks(env)
+        env.step(plan_actions(env, env.assignments))
+    assert env.robots[1] == (5, 5), "Robot 1 has no task, so it stays"
+
+
 def run_turns(env, turns):
-    from allocation import assign_waiting_tasks
     for _ in range(turns):
         assign_waiting_tasks(env)
         env.step(plan_actions(env, env.assignments))

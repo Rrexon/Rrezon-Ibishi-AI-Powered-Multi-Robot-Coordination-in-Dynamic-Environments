@@ -1,3 +1,3 @@
 pygame>=2.0   # live viewer (src/main.py) only
-pytest>=7.0   # test runner (src/test_environment.py also runs without it)
+pytest>=7.0   # test runner
 torch>=2.0    # RL policy (src/rl.py, src/train.py); CPU version is enough
